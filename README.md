@@ -3,8 +3,8 @@
 An evidence-grounded Steam game recommendation tool built with FastAPI, React,
 SQLite, the Steam Web API, and Alibaba Cloud Model Studio (Qwen).
 
-Unlike a generic chatbot recommender, the application keeps retrieval deterministic:
-hard filters, owned-game exclusion, same-track/cross-track classification, and
+Retrieval is deterministic.
+Hard filters, owned-game exclusion, same-track/cross-track classification, and
 compatibility scores are computed by the program. Qwen parses optional free text and
 ranks only the supplied candidate whitelist. Every displayed match must reference
 stored evidence.
@@ -19,11 +19,12 @@ stored evidence.
 - Public Steam library preview, playtime signal, favorites, and owned-game exclusion
 - Same-track and cross-track deterministic Top-5 retrieval
 - Qwen final Top-3 ranking with evidence-ID validation and one repair attempt
-- 59 backend tests and 5 frontend tests passing
+- 64 backend tests (59 regression checks plus 5 course tests) and 5 frontend tests passing
 - Real Steam + Qwen end-to-end workflow validated
 
-The implementation is complete through Batch 6C. See
-[the live E2E report](outputs/Batch_6C_Live_E2E_Report.md) for the latest verification.
+For the SYE 6602 report, start with the [five offline tests](#five-sye-6602-tests).
+The [November 22 live verification](outputs/Batch_6C_Live_E2E_Report.md) used an
+earlier snapshot of the library. The December 14 comparison below used 49 owned games.
 
 ## Architecture
 
@@ -132,10 +133,9 @@ The curated import is offline, idempotent, and does not consume Steam or Qwen qu
 
 ### 4. Start the backend
 
-Keep this terminal open:
+Continue in the same `backend` directory and keep this terminal open.
 
 ```bash
-cd backend
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -171,16 +171,69 @@ Open <http://localhost:5173>. The header should show **Backend connected**.
 The Steam account must expose **Game details** publicly. The Steam API key and the
 queried SteamID64 do not have to belong to the same account.
 
-## Tests
+## Five SYE 6602 tests
 
-Backend:
+From the repository root, install the backend dependencies and run the
+[course test module](backend/tests/test_course.py).
+
+```bash
+cd backend
+uv sync --group dev
+uv run pytest -vvs --no-header tests/test_course.py
+```
+
+With an existing backend virtual environment, run
+`python -m pytest -vvs --no-header tests/test_course.py` from `backend`
+using that environment's Python.
+
+After dependency installation, these checks run offline. They use FastAPI in
+process through HTTPX, a fresh temporary SQLite file for each test, two Windows
+fixtures (RPG 20 and action 30), and a fake ranker. No server, Steam account,
+API key or local catalog import is needed. The output shows selected request
+and response fields. Expect **5 passed**. IDs, hashes and timings vary by run.
+
+| Report | Test | Input and expected observation |
+|---|---|---|
+| p. 8 | `test_1_normal` | Nine targets and Windows. HTTP 201 then 202, followed by an OK result with games 20 and 30 and their evidence IDs. |
+| p. 8 | `test_2_invalid` | Omit `gene_targets`. HTTP 400, `invalid_input`, zero model calls. |
+| p. 9 | `test_3_no_match` | Require Linux. The job completes with `no_match`, two empty lists and zero ranking calls. |
+| p. 9 | `test_4_forced_error` | Inject AppID 999 twice. One repair uses the same candidates. The job fails with `invalid_llm_ranking` and publishes nothing. This is the expected outcome. |
+| p. 10 | `test_5_reopen` | Close the database engine and reopen the file. Compare the complete result, then use the same profile for a new run with a new ID and the same two games. |
+
+To inspect one test, append its name after two colons, for example
+`uv run pytest -vvs --no-header tests/test_course.py::test_4_forced_error`.
+The persistence test prints abbreviated SHA-256 hashes for readability and
+asserts equality of the full records.
+
+### Live comparison in the report
+
+The live runs use configured services and may incur model charges. To repeat
+the comparison, follow the deployment steps above and create two new profiles
+with the same input.
+
+- In slider order use 3, 3, 2, 3, 3, 2, 3, 3, 1. Prioritize challenge,
+  strategy and exploration. Select strategy, RPG and simulation in that order
+  and choose Windows.
+- Enter “I want challenging strategic games with meaningful exploration, but I
+  would rather avoid excessively frantic pacing.” Review both interpretations.
+- For A, skip Steam. For B, consent to a public library read and choose favorites.
+  The demo used Stardew Valley (pace, exploration, creation), Slay the Spire
+  (challenge, strategy, creation) and ELDEN RING (challenge, exploration, immersion).
+  Use games in your own library.
+- Compare the profile changes and recommendation cards. Open Evidence to
+  check the quotations. The demo used `qwen4-max` and a 30-game catalog.
+  Results depend on the library, the selected traits and the model response.
+
+## Full test suites
+
+Backend (includes the five course tests, run from the repository root):
 
 ```bash
 cd backend
 uv run pytest
 ```
 
-Frontend:
+Frontend (from the repository root):
 
 ```bash
 cd frontend
